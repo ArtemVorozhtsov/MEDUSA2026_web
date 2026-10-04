@@ -884,15 +884,24 @@ function exportCSV() {
 // ------------------------------------------------------------------ //
 // step 7: compare
 // ------------------------------------------------------------------ //
+let compareSeq = 0;
+
 async function runCompare() {
   const formula = $("#c-formula").value.trim();
   const ionId = +$("#f-ion").value;
   const charge = +$("#c-charge").value || 1;
+  // stale-response guard: Run stays clickable while a request is in flight,
+  // so two compares can overlap; only the newest one may render, otherwise
+  // a slower older response would repaint the title/labels of the new run
+  const seq = ++compareSeq;
+  const runBtns = $$("[data-run='compare']");
+  runBtns.forEach((b) => (b.disabled = true));
   await withBusy("compare", async () => {
     try {
       const fig = await api(
         `/api/sessions/${S.session}/compare?ion_id=${ionId}&charge=${charge}&formula=${encodeURIComponent(formula)}`
       );
+      if (seq !== compareSeq) return;
       const el = $("#compare-plot");
       el.hidden = false;
       $("#compare-status").textContent =
@@ -910,7 +919,9 @@ async function runCompare() {
         el.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
     } catch (err) {
-      toast(err.message, true);
+      if (seq === compareSeq) toast(err.message, true);
+    } finally {
+      if (seq === compareSeq) runBtns.forEach((b) => (b.disabled = false));
     }
   });
 }
