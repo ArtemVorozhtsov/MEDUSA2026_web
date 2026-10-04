@@ -29,6 +29,17 @@ def session(api_client, spectrum_file):
     return resp.json()
 
 
+def test_static_assets_revalidate(api_client):
+    """After a redeploy the browser must not serve stale JS/HTML from a
+    heuristic cache: static responses carry Cache-Control: no-cache (ETag
+    revalidation), API responses are left untouched."""
+    for path in ("/", "/app.js", "/styles.css"):
+        r = api_client.get(path)
+        assert r.status_code == 200, path
+        assert r.headers.get("cache-control") == "no-cache", path
+    assert "cache-control" not in api_client.get("/healthz").headers
+
+
 def test_healthz(api_client):
     resp = api_client.get("/healthz")
     assert resp.status_code == 200

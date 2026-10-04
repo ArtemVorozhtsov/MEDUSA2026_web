@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import __version__
 from .api import analysis, figures, files, sessions
@@ -68,6 +69,24 @@ async def lifespan(app: FastAPI):
     app.state.store.clear()
 
 
+class NoCacheStatic(BaseHTTPMiddleware):
+    """Force revalidation of static UI assets on every load.
+
+    Without a Cache-Control header browsers apply heuristic caching
+    (RFC 7234 s13.2.5) and may keep serving a stale app.js after a
+    redeploy while index.html already contains the new UI -- e.g. a new
+    button with no handler. no-cache makes the browser revalidate via
+    ETag; an unchanged file costs a cheap 304.
+    """
+
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        path = request.url.path
+        if not (path.startswith("/api") or path == "/healthz"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
@@ -85,6 +104,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(NoCacheStatic)
     register_error_handlers(app)
 
     app.include_router(files.router)
