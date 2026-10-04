@@ -785,12 +785,36 @@ function readLimits() {
   });
   return out;
 }
+function addGroupRow(formula = "", lo = 0, hi = 1) {
+  const tbody = $("#f-groups tbody");
+  const tr = document.createElement("tr");
+  tr.innerHTML =
+    `<td><input class="sym" value="${escapeHtml(formula)}" list="group-list"></td>
+     <td><input type="number" class="lo" min="0" value="${lo}"></td>
+     <td><input type="number" class="hi" min="0" value="${hi}"></td>
+     <td><button class="rm" title="remove row">✕</button></td>`;
+  tr.querySelector(".rm").onclick = () => tr.remove();
+  tbody.appendChild(tr);
+}
+function readGroups() {
+  const out = {};
+  $$("#f-groups tbody tr").forEach((tr) => {
+    const g = tr.querySelector(".sym").value.trim();
+    const lo = +tr.querySelector(".lo").value;
+    const hi = +tr.querySelector(".hi").value;
+    if (!g) return;
+    if (Number.isNaN(lo) || Number.isNaN(hi)) throw new Error(`invalid limits for group ${g}`);
+    out[g] = [lo, hi];
+  });
+  return out;
+}
 
 async function runFormulas() {
   const ionId = +$("#f-ion").value;
   const body = {
     ion_id: ionId,
     elements: readLimits(),
+    groups: readGroups(),
     mass_threshold_ppm: +$("#f-ppm").value,
     num_workers: +$("#f-workers").value,
     max_chunk_size: 10000,
@@ -948,6 +972,7 @@ async function init() {
       refreshWindow(S.threshold.mz_range[0] - 0.5, S.threshold.mz_range[1] + 0.5);
   };
   $("#f-add-row").onclick = () => addLimitRow();
+  $("#f-add-group").onclick = () => addGroupRow();
   $("#csv-export-btn").onclick = exportCSV;
   $("#f-polarity").onchange = applyPolarity;
 

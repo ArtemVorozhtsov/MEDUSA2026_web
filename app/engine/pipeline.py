@@ -35,7 +35,7 @@ from plotly.subplots import make_subplots
 from mass_automation.deisotoping.process import MlDeisotoper
 from mass_automation.formula import ELECTRON_MASS, Formula, RealIsotopicDistribution
 from mass_automation.formula.check_formula import check_presence, del_isotopologues
-from mass_automation.formula.determination import formula_generator_parallel
+from mass_automation.formula.determination import formula_generator_parallel, formula_generator_with_groups_parallel
 from mass_automation.utils import ELEMENT_DICT
 
 from ..errors import PipelineError
@@ -99,6 +99,7 @@ class FormulaParams:
     mass_threshold_ppm: float = 4.0
     num_workers: int = 1
     max_chunk_size: int = 10_000
+    groups: Optional[Dict[str, Tuple[int, int]]] = None  # e.g. {"PF6": (0, 2)}
 
 
 FORMULA_PRESETS: Dict[str, Dict[str, Tuple[int, int]]] = {
@@ -499,10 +500,6 @@ def apply_threshold(store, session_id: str, params: ThresholdParams) -> Dict[str
 # ---------------------------------------------------------------------- #
 # Step 6: molecular formula determination
 # ---------------------------------------------------------------------- #
-def _formula_str(elements: List[str], counts) -> str:
-    return "".join(f"{el}{int(c) if int(c) > 1 else ''}" for el, c in zip(elements, counts) if int(c) > 0)
-
-
 def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
     session = store.get(session_id)
     require_loaded(session)
@@ -527,6 +524,24 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
         low_limits.append(lo)
         high_limits.append(hi)
 
+    groups: Dict[str, Tuple[int, int]] = dict(params.groups or {})
+    group_names: List[str] = []
+    group_low: List[int] = []
+    group_high: List[int] = []
+    for name, (glo, ghi) in groups.items():
+        if not isinstance(name, str) or not name.strip():
+            raise PipelineError("group formula must be a non-empty string", 400)
+        try:
+            Formula(name)
+        except Exception:  # noqa: BLE001 - chemparse / mass calc reject unknown elements
+            raise PipelineError(f"invalid group formula {name!r}", 400)
+        glo, ghi = int(glo), int(ghi)
+        if glo < 0 or ghi < glo:
+            raise PipelineError(f"invalid limits for group {name}: min={glo}, max={ghi}", 400)
+        group_names.append(name)
+        group_low.append(glo)
+        group_high.append(ghi)
+
     key = params_hash(params)
     with session.lock:
         cached = session.formulas_cache.get(key)
@@ -545,16 +560,26 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
     workers = max(1, min(params.num_workers, MAX_FORMULA_WORKERS))
     t0 = time.time()
     try:
-        candidates, skipped_pct = formula_generator_parallel(
-            ELEMENTS=elements,
-            low_limits=low_limits,
-            high_limits=high_limits,
-            target_mass=target_mass,
-            threshold=params.mass_threshold_ppm,
-            num_workers=workers,
-            max_chunk_size=params.max_chunk_size,
-            mode="max",
-        )
+        if group_names:
+            # group units keep their internal element ratio; the core searches
+            # the expanded element-total space (exact per-element mass anchor)
+            candidates, skipped_pct = formula_generator_with_groups_parallel(
+                elements, low_limits, high_limits,
+                group_names, group_low, group_high,
+                target_mass, params.mass_threshold_ppm,
+                max_chunk_size=params.max_chunk_size, mode="max",
+            )
+        else:
+            candidates, skipped_pct = formula_generator_parallel(
+                ELEMENTS=elements,
+                low_limits=low_limits,
+                high_limits=high_limits,
+                target_mass=target_mass,
+                threshold=params.mass_threshold_ppm,
+                num_workers=workers,
+                max_chunk_size=params.max_chunk_size,
+                mode="max",
+            )
     except Exception as exc:  # noqa: BLE001
         logger.exception("formula generation failed")
         raise PipelineError(f"formula generation failed: {exc}", 500)
@@ -567,14 +592,23 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
 
     spectrum = session.spectrum
 
+    def _candidate_formula_dict(candidate) -> Tuple[float, Dict[str, int]]:
+        # old generator: [mass, counts aligned to ELEMENTS]; group generator:
+        # [mass, atomic element dict] (groups already expanded, may contain
+        # elements absent from the free ELEMENTS list)
+        mass, second = candidate
+        if isinstance(second, dict):
+            return float(mass), {el: int(c) for el, c in second.items() if int(c) > 0}
+        return float(mass), {el: int(c) for el, c in zip(elements, second) if int(c) > 0}
+
     def _validate(candidate):
-        mass, counts = candidate
+        mass, formula_dict = _candidate_formula_dict(candidate)
         try:
-            formula_obj = Formula(_formula_str(elements, counts), charge=target_charge)
+            formula_obj = Formula(formula_dict, charge=target_charge)
             cosine_dist, _, _, delta = check_presence(spectrum, formula_obj)
             return {
-                "formula": _formula_str(elements, counts),
-                "mass": float(mass),
+                "formula": formula_obj.str_formula,
+                "mass": mass,
                 "delta_ppm": float(delta),
                 "cosine": float(1.0 - cosine_dist),
             }
@@ -609,6 +643,7 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
         "info",
         f"formulas ion {params.ion_id}: {len(ranked)}/{len(candidates)} validated "
         f"in {result['elapsed_s']:.2f}s (skipped {skipped_pct:.1f}% of search space)"
+        + (f", groups={group_names}" if group_names else "")
         + (f", {n_failed} check failures" if n_failed else ""),
     )
     out = dict(result)

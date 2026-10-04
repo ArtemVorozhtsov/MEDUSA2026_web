@@ -44,9 +44,10 @@
             <li><b>Highlight</b> — <i>Apply threshold</i> marks the points of ions with
                P above the threshold in red; <i>Zoom to highlighted ions</i> jumps to that region.</li>
             <li><b>Molecular formula</b> — select the ion (table or peak), set element limits
-               (or pick a preset) and the mass tolerance (ppm), press Run. The ranked table is
-               sorted by cosine similarity; <i>CSV</i> exports it, clicking a row sends the
-               formula to step 7.</li>
+               (or pick a preset), optional group units (whole fragments such as PF6 that keep
+               their internal element ratio) and the mass tolerance (ppm), press Run. The
+               ranked table is sorted by cosine similarity; <i>CSV</i> exports it, clicking a
+               row sends the formula to step 7.</li>
             <li><b>Compare with spectrum</b> — overlays the calculated isotopic pattern of the
                chosen formula on the experimental window: Δ (ppm), cosine distance and matched
                peaks % are shown in the top-right box. The charge (z) defaults to 1, is
@@ -168,8 +169,20 @@
         <thead><tr><th>element</th><th>min</th><th>max</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
+      <label class="slider-label">Group units <span class="muted">(fixed element ratio, e.g. PF6 keeps P:F = 1:6)</span>
+        <datalist id="group-list">
+          <option value="PF6"><option value="PF3"><option value="BF4">
+          <option value="NO3"><option value="SO4"><option value="CF3">
+          <option value="CH3"><option value="C2H5">
+        </datalist>
+      </label>
+      <table id="f-groups" class="limits-table">
+        <thead><tr><th>formula</th><th>min</th><th>max</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
       <div class="row">
         <button class="btn secondary" id="f-add-row">+ row</button>
+        <button class="btn secondary" id="f-add-group">+ group</button>
         <button class="btn" data-run="formulas">Run</button>
       </div>
       <div id="formulas-summary" class="summary" hidden></div>

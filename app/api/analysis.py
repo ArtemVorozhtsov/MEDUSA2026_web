@@ -81,6 +81,7 @@ class FormulaBody(BaseModel):
     mass_threshold_ppm: float = 4.0
     num_workers: int = Field(default=1, ge=1, le=MAX_FORMULA_WORKERS)
     max_chunk_size: int = 10_000
+    groups: Optional[Dict[str, Tuple[int, int]]] = None  # e.g. {"PF6": [0, 2]}
 
 
 @router.post("/sessions/{session_id}/formulas")
@@ -91,6 +92,7 @@ async def post_formulas(request: Request, session_id: str, body: FormulaBody) ->
         mass_threshold_ppm=body.mass_threshold_ppm,
         num_workers=body.num_workers,
         max_chunk_size=body.max_chunk_size,
+        groups=dict(body.groups) if body.groups else None,
     )
     result = await run_cpu_job(request.app, formulas,
                                request.app.state.store, session_id, params)

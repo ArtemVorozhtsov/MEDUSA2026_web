@@ -231,6 +231,59 @@ def test_full_chain(api_client, session, gt_formulas):
     assert c.get(f"/api/sessions/{sid}").status_code == 404
 
 
+def test_formulas_with_groups(api_client, session):
+    """Step 6 accepts group units (fixed element ratio) alongside free elements."""
+    from mass_automation.formula import Formula
+
+    c = api_client
+    sid = session["session_id"]
+    r = c.post(f"/api/sessions/{sid}/deisotope", json={
+        "algorithm": "adaptive", "z_max": 3, "min_distance": 0.01,
+        "threshold": 0.2, "delta": 0.007, "n1": 2, "n2": 7,
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["n_ions"] >= 1
+
+    # PF6 copy count pinned to 1: every candidate must expand to P>=1, F>=6
+    r = c.post(f"/api/sessions/{sid}/formulas", json={
+        "ion_id": 0,
+        "elements": {"C": [0, 30], "H": [0, 60], "O": [0, 10]},
+        "groups": {"PF6": [1, 1]},
+        "mass_threshold_ppm": 1000.0,
+        "num_workers": 4,
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["n_candidates"] > 0
+    assert body["n_valid"] > 0
+    for row in body["ranked"]:
+        d = {k: int(v) for k, v in Formula(row["formula"]).dict_formula.items()}
+        assert d.get("P", 0) >= 1 and d.get("F", 0) >= 6
+
+    # empty groups table = legacy generator path
+    r = c.post(f"/api/sessions/{sid}/formulas", json={
+        "ion_id": 0,
+        "elements": {k: list(v) for k, v in SMALL_ELEMENT_SPACE.items()},
+        "groups": {},
+        "mass_threshold_ppm": 4.0,
+    })
+    assert r.status_code == 200, r.text
+    assert r.json()["n_valid"] > 0
+
+    # validation: unparseable group formula, inverted limits
+    r = c.post(f"/api/sessions/{sid}/formulas", json={
+        "ion_id": 0, "elements": {"C": [0, 10], "H": [0, 10]},
+        "groups": {"Xx9": [0, 1]}, "mass_threshold_ppm": 4.0,
+    })
+    assert r.status_code == 400
+    assert "group" in r.json()["detail"]
+    r = c.post(f"/api/sessions/{sid}/formulas", json={
+        "ion_id": 0, "elements": {"C": [0, 10], "H": [0, 10]},
+        "groups": {"PF6": [2, 1]}, "mass_threshold_ppm": 4.0,
+    })
+    assert r.status_code == 400
+
+
 def test_upload_flow(api_client, small_spectrum):
     c = api_client
     masses, ints = small_spectrum
