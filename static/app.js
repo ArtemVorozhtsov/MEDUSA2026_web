@@ -905,7 +905,7 @@ async function runCompare() {
       const el = $("#compare-plot");
       el.hidden = false;
       $("#compare-status").textContent =
-        `comparing ${formula} with ion ${ionId} (z=${charge})`;
+        `comparing ${formula} (z=${charge})`;
       const layout2 = Object.assign({}, fig.layout,
         { height: Math.max(el.clientHeight || 0, 560) });
       const drawn = (el.data && el.data.length)

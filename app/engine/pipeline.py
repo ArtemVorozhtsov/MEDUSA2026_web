@@ -759,7 +759,7 @@ def compare(store, session_id: str, ion_id: int, formula_str: str, max_pts: Opti
 
     fig = make_subplots(
         rows=2, cols=1,
-        subplot_titles=(f"Experimental  (ion {ion_id}, base peak m/z {ion['mz']:.4f}, z={target_charge:g})",
+        subplot_titles=(f"Experimental  (z={target_charge:g})",
                         f"Calculated  {formula.str_formula}"),
         vertical_spacing=0.12,
     )
