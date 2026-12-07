@@ -196,6 +196,7 @@ async function onSessionCreated(data) {
   $("#f-polarity").value = S.polarity;
   updateHeader();
   renderLogs(data.logs);
+  startHeartbeat();
   if (data.status === "converting") {
     startConversionPolling(data.file_name);
   } else {
@@ -265,7 +266,11 @@ function startConversionPolling(fileName) {
       }
     } catch (err) {
       stopConversionPolling();
-      toast(err.message, true);
+      if (err && err.status === 404) {
+        handleSessionGone("The session vanished during conversion (server restart or timeout). Load the spectrum again.");
+      } else {
+        toast(err.message, true);
+      }
     }
   }, 5000);
 }
@@ -273,6 +278,51 @@ function startConversionPolling(fileName) {
 function stopConversionPolling() {
   S.converting = false;
   if (conversionTimer) { clearInterval(conversionTimer); conversionTimer = null; }
+}
+
+// ------------------------------------------------------------------ //
+// session heartbeat: while the page is open, ping the session every 60 s
+// so the server-side idle reaper (SESSION_TTL_MIN) never evicts an
+// actively used session. A 404 means the session is gone (reaped or the
+// container restarted) — reset the UI gracefully.
+// ------------------------------------------------------------------ //
+let heartbeatTimer = null;
+const HEARTBEAT_MS = 60000;
+
+function startHeartbeat() {
+  stopHeartbeat();
+  heartbeatTimer = setInterval(async () => {
+    const sid = S.session;
+    if (!sid) { stopHeartbeat(); return; }
+    try {
+      await api(`/api/sessions/${sid}`);
+    } catch (err) {
+      if (err && err.status === 404) {
+        handleSessionGone("The session expired on the server (idle timeout or restart). Load the spectrum again.");
+      }
+      // transient errors: ignore, retry on the next tick
+    }
+  }, HEARTBEAT_MS);
+}
+
+function stopHeartbeat() {
+  if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+}
+
+function handleSessionGone(msg) {
+  stopHeartbeat();
+  stopConversionPolling();
+  S.session = null;
+  S.fileInfo = null;
+  updateHeader();
+  resetDownstreamState();
+  $("#load-summary").hidden = true;
+  $("#spectrum-status").textContent = "load a spectrum to start";
+  ["#spectrum-plot", "#compare-plot", "#knee-plot"].forEach((sel) => {
+    const el = $(sel);
+    if (el && el.data) Plotly.purge(el);
+  });
+  toast(msg, true, 8000);
 }
 
 function resetPostDeisotopeState() {
@@ -1017,6 +1067,7 @@ async function init() {
   $("#new-session-btn").onclick = async () => {
     if (S.session && !confirm("Delete the current session and start fresh?")) return;
     if (S.session) await api(`/api/sessions/${S.session}`, { method: "DELETE" }).catch(() => {});
+    stopHeartbeat();
     S.session = null;
     S.fileInfo = null;
     updateHeader();

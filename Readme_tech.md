@@ -201,10 +201,22 @@ session (app/state.py)  — массы/интенсивности, ion_id, ion_p
 - Сессия создаётся при загрузке спектра (`POST /api/sessions`), id —
   12-значный hex. Ограничение — `MAX_ACTIVE_SESSIONS` (по умолчанию 8),
   при переполнении 409 с подсказкой (кнопка New session / DELETE).
+- **Автоосвобождение слотов (reaper)**: фоновая задача (`_session_reaper` в
+  `app/main.py`) каждые `REAPER_INTERVAL_S` (дефолт 60 c) сверяет `last_access`
+  сессий: простаивающие дольше `SESSION_TTL_MIN` (дефолт 30 мин) удаляются
+  (массивы освобождаются; при `DELETE_UPLOADS_ON_SESSION_RESET=true` — ещё и
+  загруженные файлы/артефакты `.d`). UI шлёт heartbeat (`GET /api/sessions/{id}`
+  раз в 60 c, пока страница открыта), поэтому открытые вкладки не вытесняются;
+  при исчезновении сессии (404 — reaper/рестарт контейнера) UI мягко сбрасывается
+  с тостом. `converting`-сессии под TTL не попадают, но удаляются по
+  `CONVERT_TIMEOUT_MIN`, даже если их больше никто не опрашивает.
+  `GET /api/sessions` — список всех активных сессий (аудит слотов).
 - Каждый тяжёлый шаг кэшируется **по хэшу параметров**:
   deisotope(параметры), elements(элемент), knee(элемент),
   formulas(ion_id + элементные лимиты + ppm + workers). Изменение любого
-  параметра → пересчёт; неизменный → мгновенный повтор.
+  параметра → пересчёт; неизменный → мгновенный повтор. Кэши `elements` и
+  `formulas` ограничены 16 записями (FIFO-вытеснение, `_cache_put` в
+  `pipeline.py`) — память сессии не растёт бесконечно.
 - Связность кэшей: `elements`/`knee` помечены `for_deiso`-хэшем — после
   повторного деизотопирования с новыми параметрами они пересчитываются
   автоматически; `ion_probs` (полная классификация по всем 119 элементам)
@@ -414,9 +426,10 @@ Dockerfile — symlink и селекторы игнора (`MEDUSA2026/mass_auto
 | `GET /api/files` | список `*.mzXML` под `SPECTRA_DIR` (глубина ≤3) | `files: [{path, name, size}]` |
 | `POST /api/upload` | multipart, ≤ `MAX_UPLOAD_MB` (дефолт **1024**); имена: `.mzXML`, `.mzXML.gz`, `.d.zip`, `.zip` (`.d` — директорный формат Agilent, загружается **zip-ом папки** из браузера) | `file_id` (10 hex + исходное имя) |
 | `POST /api/sessions` | `{"source": "folder"|"upload", "path"|"file_id"}`; защита от path traversal (realpath-префикс); folder — только `.mzXML` (`.d.zip` из папки сервера → 400); `.d.zip` upload: экстракция в `<file_id>.d/` + запуск конвертации — ответ сразу со `status: converting` | `session_id, status, n_points, mz_range, n_scans, load_time_s, polarity, polarity_source, logs, convert_error` |
-| — | **Жизненный цикл конвертации .d**: `status` = `loading` → `converting` → `ready`/`error`. Web опрашивает `jobs/<file_id>.d.done` на каждом `GET /api/sessions/{id}`; `exit=0` + наличие `<file_id>.d.mzXML.gz` → `load_spectrum` → `ready`. Повторная сессия на тот же `file_id` **переиспользует** уже сконвертированный файл (готовится сразу). Таймаут `CONVERT_TIMEOUT_MIN` (дефолт 60 мин) → `error: conversion timed out`. Пока не `ready` — шаги 2–7 отвечают 400 «still being converted from .d; wait and retry» | |
+| — | **Жизненный цикл конвертации .d**: `status` = `loading` → `converting` → `ready`/`error`. Web опрашивает `jobs/<file_id>.d.done` на каждом `GET /api/sessions/{id}`; `exit=0` + наличие `<file_id>.d.mzXML.gz` → `load_spectrum` → `ready`. Повторная сессия на тот же `file_id` **переиспользует** уже сконвертированный файл (готовится сразу). Таймаут `CONVERT_TIMEOUT_MIN` (дефолт 60 мин) → `error: conversion timed out` (принудительно и reaper'ом, даже без опроса). Пока не `ready` — шаги 2–7 отвечают 400 «still being converted from .d; wait and retry» | |
 | `POST /api/sessions/{id}/polarity` | `{"polarity": "positive"|"negative"}` — ручное переопределение знака заряда (инвалидирует кэш формул) | `polarity, polarity_source` ("manual") |
-| `GET /api/sessions/{id}` | метаданные + `completed_steps`; `status`, `convert_elapsed_s` (в converting), `convert_error` (в error) | |
+| `GET /api/sessions` | список **всех** активных сессий — аудит слотов `MAX_ACTIVE_SESSIONS` (ревью W1) | `sessions: [{session_id, file_name, source, status, n_points, created_at, last_access, completed_steps…}]`, `max_active_sessions` |
+| `GET /api/sessions/{id}` | метаданные + `completed_steps`; `status`, `convert_elapsed_s` (в converting), `convert_error` (в error); обновляет `last_access` (heartbeat UI) | |
 | `DELETE /api/sessions/{id}` | удалить (освобождает память) | |
 | `GET /api/sessions/{id}/spectrum?x0&x1&max_pts&layers` | окно ≤ max_pts; `layers=raw,ions,probs` | `masses, ints, ion_id?, prob?, decimated, n_in_window, full_range, window_range` |
 | `POST /api/sessions/{id}/deisotope` | DeisotopeParams (тело может быть `{}` — дефолты нотебука) | `n_ions, ions[], elapsed_s, params_hash` (всегда пересчёт, без кэша) |

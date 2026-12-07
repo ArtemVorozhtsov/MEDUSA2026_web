@@ -37,6 +37,8 @@ class Settings:
     max_concurrent_cpu_jobs: int
     delete_uploads_on_session_reset: bool
     convert_timeout_min: int
+    session_ttl_min: int
+    reaper_interval_s: int
     port: int
     cgb_model: str
     transformer_ckpt: str
@@ -66,6 +68,8 @@ def get_settings() -> Settings:
         max_concurrent_cpu_jobs=_env_int("MAX_CONCURRENT_CPU_JOBS", 2),
         delete_uploads_on_session_reset=_env_bool("DELETE_UPLOADS_ON_SESSION_RESET", False),
         convert_timeout_min=_env_int("CONVERT_TIMEOUT_MIN", 60),
+        session_ttl_min=_env_int("SESSION_TTL_MIN", 30),
+        reaper_interval_s=_env_int("REAPER_INTERVAL_S", 60),
         port=_env_int("PORT", 8000),
         cgb_model=_default_model("CGB_MODEL", "MEDUSA2026/data/models/charge1_optuna150.pkl"),
         transformer_ckpt=_default_model("TRANSFORMER_CKPT", "MEDUSA2026/nn_models/transfomer_classifier.ckpt"),

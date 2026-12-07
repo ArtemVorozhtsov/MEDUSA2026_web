@@ -52,6 +52,17 @@ def _resolve_path(settings, source: str, path: Optional[str], file_id: Optional[
     raise BadRequest("source must be 'folder' or 'upload'")
 
 
+@router.get("/sessions")
+def list_sessions(request: Request) -> dict:
+    """List every active session (ids, files, status, timestamps) so slots can
+    be audited and orphans found without the UI (review finding W1)."""
+    store = request.app.state.store
+    return {
+        "sessions": [sess.summary() for sess in store.all()],
+        "max_active_sessions": store.max_active_sessions,
+    }
+
+
 @router.post("/sessions")
 async def create_session(body: SessionCreate, request: Request) -> dict:
     settings = request.app.state.settings
@@ -203,7 +214,7 @@ def set_session_polarity(session_id: str, body: PolarityIn, request: Request) ->
     return {"polarity": session.polarity, "polarity_source": session.polarity_source}
 
 
-def _purge_upload_if_configured(settings, session) -> None:
+def purge_upload_if_configured(settings, session) -> None:
     """Drop the uploaded file on session reset if DELETE_UPLOADS_ON_SESSION_RESET is on.
 
     Folder-source files are never touched (they live on a shared volume).
@@ -241,7 +252,7 @@ def _purge_d_artifacts(settings, file_id: str) -> None:
 @router.delete("/sessions/{session_id}")
 def delete_session(request: Request, session_id: str) -> dict:
     session = request.app.state.store.delete(session_id)
-    _purge_upload_if_configured(request.app.state.settings, session)
+    purge_upload_if_configured(request.app.state.settings, session)
     return {"deleted": session.id}
 
 

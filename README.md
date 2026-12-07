@@ -75,7 +75,9 @@ plan for a few minutes on a fast line. After that the image is cached.
 | `SPECTRA_DIR` | `/data/spectra` | folder listed in the UI (mounted read-only) |
 | `UPLOAD_DIR` | `/data/uploads` | where uploads are stored |
 | `MAX_UPLOAD_MB` | `1024` | upload size limit (413 above it) |
-| `MAX_ACTIVE_SESSIONS` | `8` | 409 when reached — delete a session first |
+| `MAX_ACTIVE_SESSIONS` | `8` | 409 when reached; idle sessions are reclaimed automatically after `SESSION_TTL_MIN` (an open page keeps its session alive via a 60 s heartbeat) |
+| `SESSION_TTL_MIN` | `30` | idle-session TTL for the background reaper (`converting` sessions are governed by `CONVERT_TIMEOUT_MIN` instead) |
+| `REAPER_INTERVAL_S` | `60` | reaper check interval |
 | `MAX_CONCURRENT_CPU_JOBS` | `2` | heavy steps in parallel; others get `409 job slot busy, retry` |
 | `CGB_MODEL` | baked `/app/models/charge1_optuna150.pkl` | deisotoper (CatBoost) path |
 | `TRANSFORMER_CKPT` | baked `/app/models/transfomer_classifier.ckpt` | Transformer ckpt path |

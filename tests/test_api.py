@@ -534,3 +534,19 @@ def test_polarity_detection_override_and_negative_charge(api_client, small_spect
     r = api_client.get(f"/api/sessions/{sid}/compare",
                        params={"ion_id": 0, "formula": formula_str, "charge": -1})
     assert r.status_code == 200, r.text
+
+
+def test_list_sessions(api_client, spectrum_file):
+    """GET /api/sessions — audit view of everything holding a slot (review W1)."""
+    r = api_client.post("/api/sessions", json={"source": "folder", "path": spectrum_file})
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
+    r = api_client.get("/api/sessions")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["max_active_sessions"] == 4
+    ids = [s["session_id"] for s in body["sessions"]]
+    assert sid in ids
+    listed = next(s for s in body["sessions"] if s["session_id"] == sid)
+    assert "last_access" in listed
+    assert listed["status"] in ("ready", "converting")

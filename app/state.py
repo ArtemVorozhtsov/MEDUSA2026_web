@@ -178,6 +178,7 @@ class Session:
             ),
             "convert_error": self.convert_error if self.status == "error" else None,
             "created_at": self.created_at,
+        "last_access": self.last_access,
             "n_ions": len(self.ion_info) if self.ion_id is not None else None,
             "element": self.elements_element,
             "completed_steps": {
@@ -207,7 +208,8 @@ class SessionStore:
             if len(self._sessions) >= self.max_active_sessions:
                 raise SessionLimit(
                     f"max active sessions reached ({self.max_active_sessions}); "
-                    "delete an existing session first (New session button)"
+                    "idle sessions are reclaimed automatically after SESSION_TTL_MIN — "
+                    "or delete the current session first (New session button)"
                 )
             session = Session(
                 session_id=uuid.uuid4().hex[:12],
@@ -249,8 +251,42 @@ class SessionStore:
                 session.spectrum = None
             self._sessions.clear()
 
-    def lru_session(self) -> Optional[Session]:
+    def all(self) -> List[Session]:
         with self._lock:
-            if not self._sessions:
-                return None
-            return min(self._sessions.values(), key=lambda s: s.last_access)
+            return list(self._sessions.values())
+
+    def reap_idle(self, ttl_s: float, convert_timeout_s: float) -> List[Session]:
+        """Drop sessions idle longer than ``ttl_s``; return them (arrays freed).
+
+        A session counts as idle when ``last_access`` (touched on every GET)
+        is older than ``ttl_s`` — the frontend heartbeat keeps open pages
+        alive. ``converting`` sessions are exempt from TTL reaping, but are
+        dropped (after being marked errored) once their conversion exceeds
+        ``convert_timeout_s`` — this frees the slot even when nobody polls
+        anymore (review findings W1/W2).
+        """
+        now = time.time()
+        doomed: List[str] = []
+        with self._lock:
+            for sid, s in list(self._sessions.items()):
+                if s.status == "converting":
+                    if s.convert_started_at and (now - s.convert_started_at) > convert_timeout_s:
+                        s.mark_convert_error(
+                            f"conversion timed out after {convert_timeout_s / 60:.0f} min (reaped)")
+                        doomed.append(sid)
+                    continue
+                if (now - s.last_access) > ttl_s:
+                    doomed.append(sid)
+            reaped: List[Session] = []
+            for sid in doomed:
+                s = self._sessions.pop(sid, None)
+                if s is None:
+                    continue
+                s.masses = None
+                s.ints = None
+                s.spectrum = None
+                s.ion_id = None
+                s.ion_probs = None
+                s.point_probs = None
+                reaped.append(s)
+        return reaped

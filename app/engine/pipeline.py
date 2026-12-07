@@ -116,6 +116,15 @@ FORMULA_PRESETS: Dict[str, Dict[str, Tuple[int, int]]] = {
 }
 
 
+_PARAM_CACHE_CAP = 16  # max cached parameter sets per session (FIFO eviction, review W3)
+
+
+def _cache_put(cache: Dict[str, Any], key: str, value: Any, cap: int = _PARAM_CACHE_CAP) -> None:
+    cache[key] = value
+    while len(cache) > cap:
+        cache.pop(next(iter(cache)))
+
+
 def params_hash(params: Any) -> str:
     payload = json.dumps(asdict(params), sort_keys=True, default=str)
     return hashlib.sha1(payload.encode()).hexdigest()
@@ -318,7 +327,7 @@ def classify_elements(store, session_id: str, params: ElementsParams, transforme
             "skipped": skipped,
             "for_deiso": session.last_deisotope_hash,
         }
-        session.elements_cache[key] = result
+        _cache_put(session.elements_cache, key, result)
         session.elements_element = params.element
         out = dict(result)
         out["reused"] = False
@@ -638,7 +647,7 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
         "for_deiso": session.last_deisotope_hash,
     }
     with session.lock:
-        session.formulas_cache[key] = result
+        _cache_put(session.formulas_cache, key, result)
     session.log(
         "info",
         f"formulas ion {params.ion_id}: {len(ranked)}/{len(candidates)} validated "

@@ -31,6 +31,30 @@ logger = logging.getLogger("medusa_web")
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
+async def _session_reaper(app: FastAPI) -> None:
+    """Periodically reclaim idle sessions (W1) so abandoned tabs cannot exhaust
+    MAX_ACTIVE_SESSIONS, and enforce the .d conversion timeout for sessions
+    nobody polls anymore (W2). Purges upload artifacts when configured."""
+    settings = app.state.settings
+    ttl_s = max(60.0, float(settings.session_ttl_min) * 60.0)
+    ct_s = max(60.0, float(settings.convert_timeout_min) * 60.0)
+    interval = max(10, settings.reaper_interval_s)
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            reaped = app.state.store.reap_idle(ttl_s, ct_s)
+        except Exception:  # noqa: BLE001 - the reaper must never die
+            logger.exception("session reaper failed")
+            continue
+        for s in reaped:
+            logger.info("reaper: deleted session %s (%s)", s.id, s.file_name)
+            try:
+                sessions.purge_upload_if_configured(settings, s)
+            except Exception:  # noqa: BLE001
+                logger.warning("reaper: could not purge uploads for %s", s.id,
+                               exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = app.state.settings
@@ -61,11 +85,19 @@ async def lifespan(app: FastAPI):
         app.state.transformer = None
 
     logger.info(
-        "MEDUSA 2026 web service ready: spectra_dir=%s upload_dir=%s max_sessions=%d cpu_jobs=%d",
+        "MEDUSA 2026 web service ready: spectra_dir=%s upload_dir=%s max_sessions=%d cpu_jobs=%d "
+        "session_ttl_min=%d reaper_interval_s=%d",
         settings.spectra_dir, settings.upload_dir,
         settings.max_active_sessions, settings.max_concurrent_cpu_jobs,
+        settings.session_ttl_min, settings.reaper_interval_s,
     )
+    reaper_task = asyncio.create_task(_session_reaper(app))
     yield
+    reaper_task.cancel()
+    try:
+        await reaper_task
+    except asyncio.CancelledError:
+        pass
     app.state.store.clear()
 
 
