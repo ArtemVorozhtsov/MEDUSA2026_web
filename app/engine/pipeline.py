@@ -600,6 +600,9 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
         )
 
     spectrum = session.spectrum
+    # np.quantile over an 8M-point spectrum costs ~70 ms — compute it ONCE per
+    # formulas() call instead of once per candidate inside check_presence
+    thr95 = float(np.quantile(session.ints, 0.95))
 
     def _candidate_formula_dict(candidate) -> Tuple[float, Dict[str, int]]:
         # old generator: [mass, counts aligned to ELEMENTS]; group generator:
@@ -614,7 +617,8 @@ def formulas(store, session_id: str, params: FormulaParams) -> Dict[str, Any]:
         mass, formula_dict = _candidate_formula_dict(candidate)
         try:
             formula_obj = Formula(formula_dict, charge=target_charge)
-            cosine_dist, _, _, delta = check_presence(spectrum, formula_obj)
+            cosine_dist, _, _, delta = check_presence(spectrum, formula_obj,
+                                                      peak_threshold=thr95)
             return {
                 "formula": formula_obj.str_formula,
                 "mass": mass,
