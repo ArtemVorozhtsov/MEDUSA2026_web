@@ -327,6 +327,31 @@ function rescuePing() {
     }
   });
 }
+// ------------------------------------------------------------------ //
+// immediate session release on tab close / refresh: `pagehide` (non-bfcache)
+// + navigator.sendBeacon — the beacon outlives the page, a plain fetch may
+// not. The server-side TTL reaper stays as the fallback for crashes or lost
+// beacons. A persisted pagehide (bfcache) must NOT release — the page may be
+// restored. Note: on refresh the SPA state (session id) is lost anyway, so
+// releasing there is consistent with the UX.
+// ------------------------------------------------------------------ //
+function releaseSessionNow(sid) {
+  const url = `/api/sessions/${sid}/release`;
+  try {
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(url);
+    } else {
+      fetch(url, { method: "POST", keepalive: true }).catch(() => {});
+    }
+  } catch (_) { /* teardown — nothing else we can do */ }
+}
+window.addEventListener("pagehide", (e) => {
+  if (e.persisted) return;                 // bfcache: page may come back
+  stopHeartbeat();
+  if (S.session) releaseSessionNow(S.session);
+  S.session = null;
+});
+
 let pendingGoneMsg = null;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;

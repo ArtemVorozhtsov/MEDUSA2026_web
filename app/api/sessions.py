@@ -256,6 +256,23 @@ def _purge_d_artifacts(settings, file_id: str) -> None:
             os.unlink(job)
 
 
+@router.post("/sessions/{session_id}/release", status_code=204)
+def release_session(request: Request, session_id: str):
+    """Idempotent release invoked by the UI on tab close/refresh (pagehide +
+    sendBeacon — beacons survive page teardown, fetch/XHR may not).
+
+    The TTL reaper remains the fallback for lost beacons (browser crash,
+    network failure). A missing session is not an error: 204 either way."""
+    store = request.app.state.store
+    try:
+        session = store.delete(session_id)
+    except NotFound:
+        return None
+    purge_upload_if_configured(request.app.state.settings, session)
+    logger.info("session %s released by client unload", session_id)
+    return None
+
+
 @router.delete("/sessions/{session_id}")
 def delete_session(request: Request, session_id: str) -> dict:
     session = request.app.state.store.delete(session_id)

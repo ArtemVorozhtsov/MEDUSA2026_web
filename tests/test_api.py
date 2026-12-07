@@ -569,3 +569,24 @@ def test_visibility_tracking(api_client, spectrum_file):
 
     r = api_client.get(f"/api/sessions/{sid}?visibility=bogus")
     assert r.status_code == 422
+
+
+def test_release_endpoint(api_client, spectrum_file):
+    """POST /api/sessions/{id}/release — immediate free on tab close/refresh
+    (sendBeacon target): idempotent 204, session gone, slot reusable."""
+    r = api_client.post("/api/sessions", json={"source": "folder", "path": spectrum_file})
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
+    assert api_client.get(f"/api/sessions/{sid}").status_code == 200
+
+    r = api_client.post(f"/api/sessions/{sid}/release")
+    assert r.status_code == 204, r.text
+    assert api_client.get(f"/api/sessions/{sid}").status_code == 404
+
+    # idempotent: releasing a missing session is still 204 (beacon may race
+    # the TTL reaper or a double unload)
+    assert api_client.post(f"/api/sessions/{sid}/release").status_code == 204
+
+    # the freed slot is immediately reusable
+    r = api_client.post("/api/sessions", json={"source": "folder", "path": spectrum_file})
+    assert r.status_code == 200, r.text

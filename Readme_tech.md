@@ -218,6 +218,14 @@ session (app/state.py)  — массы/интенсивности, ion_id, ion_p
   сбрасывается с тостом. `converting`-сессии под TTL не попадают, но удаляются по
   `CONVERT_TIMEOUT_MIN`, даже если их больше никто не опрашивает.
   `GET /api/sessions` — список всех активных сессий (аудит слотов).
+- **Закрытие вкладки = немедленное освобождение**: `pagehide` (не bfcache) →
+  `navigator.sendBeacon(POST /api/sessions/{id}/release)` — беджон переживает
+  уничтожение страницы (обычный fetch/XHR может быть отменён); эндпоинт
+  идемпотентен (204, в т.ч. для уже удалённой сессии —гонка с TTL-reaper'ом
+  безопасна). `persisted` (bfcache) НЕ освобождает — страницу могут вернуть.
+  При обновлении страницы сессия тоже освобождается (ID сессии в SPA-памяти
+  при этом всё равно теряется). TTL-reaper остаётся страховкой для крэшей,
+  обрыва сети и пропавших беконов.
 - **Политика скрытых вкладок (slot hygiene)**: heartbeat и rescue-пинги передают
   `GET /api/sessions/{id}?visibility=hidden|visible`; сервер ведёт `hidden_since`
   (начало непрерывного скрытого периода; видимый пинг обнуляет счётчик). Сессия,
@@ -448,6 +456,7 @@ Dockerfile — symlink и селекторы игнора (`MEDUSA2026/mass_auto
 | `GET /api/sessions` | список **всех** активных сессий — аудит слотов `MAX_ACTIVE_SESSIONS` (ревью W1) | `sessions: [{session_id, file_name, source, status, n_points, created_at, last_access, completed_steps…}]`, `max_active_sessions` |
 | `GET /api/sessions/{id}` | метаданные + `completed_steps`; `status`, `convert_elapsed_s` (в converting), `convert_error` (в error); обновляет `last_access` (heartbeat UI) | |
 | `DELETE /api/sessions/{id}` | удалить (освобождает память) | |
+| `POST /api/sessions/{id}/release` | идемпотентное освобождение при закрытии/обновлении вкладки (`pagehide` + sendBeacon; бэкап для TTL-reaper'а) | 204 всегда (в т.ч. если сессии уже нет) |
 | `GET /api/sessions/{id}/spectrum?x0&x1&max_pts&layers` | окно ≤ max_pts; `layers=raw,ions,probs` | `masses, ints, ion_id?, prob?, decimated, n_in_window, full_range, window_range` |
 | `POST /api/sessions/{id}/deisotope` | DeisotopeParams (тело может быть `{}` — дефолты нотебука) | `n_ions, ions[], elapsed_s, params_hash` (всегда пересчёт, без кэша) |
 | `POST /api/sessions/{id}/elements` | `{"element": "Ir"}` | `rows: [{ion_id, mz, charge, n_peaks, prob}]` (отсортировано по prob desc), `skipped[]` |
