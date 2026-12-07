@@ -72,7 +72,7 @@ class DeisotopeParams:
     z_max: int = 3
     min_distance: float = 0.01
     threshold: float = 0.2
-    delta: float = 0.007
+    delta: float = 0.01
     n1: float = 2.0
     n2: float = 7.0
 

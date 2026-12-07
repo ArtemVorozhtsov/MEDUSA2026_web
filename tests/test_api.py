@@ -102,7 +102,7 @@ def test_full_chain(api_client, session, gt_formulas):
     # --- step 2: deisotope ---
     r = c.post(f"/api/sessions/{sid}/deisotope", json={
         "algorithm": "adaptive", "z_max": 3, "min_distance": 0.01,
-        "threshold": 0.2, "delta": 0.007, "n1": 2, "n2": 7,
+        "threshold": 0.2, "delta": 0.01, "n1": 2, "n2": 7,
     })
     assert r.status_code == 200, r.text
     deiso = r.json()
@@ -112,7 +112,7 @@ def test_full_chain(api_client, session, gt_formulas):
     # deisotoping is uncached: a re-run recomputes the same ion set
     r2 = c.post(f"/api/sessions/{sid}/deisotope", json={
         "algorithm": "adaptive", "z_max": 3, "min_distance": 0.01,
-        "threshold": 0.2, "delta": 0.007, "n1": 2, "n2": 7,
+        "threshold": 0.2, "delta": 0.01, "n1": 2, "n2": 7,
     })
     assert r2.json()["n_ions"] == deiso["n_ions"]
 
@@ -250,7 +250,7 @@ def test_formulas_with_groups(api_client, session):
     sid = session["session_id"]
     r = c.post(f"/api/sessions/{sid}/deisotope", json={
         "algorithm": "adaptive", "z_max": 3, "min_distance": 0.01,
-        "threshold": 0.2, "delta": 0.007, "n1": 2, "n2": 7,
+        "threshold": 0.2, "delta": 0.01, "n1": 2, "n2": 7,
     })
     assert r.status_code == 200, r.text
     assert r.json()["n_ions"] >= 1
@@ -353,7 +353,7 @@ def test_redeisotope_invalidates_downstream(api_client, spectrum_file):
 
     def deiso(**overrides):
         body = {"algorithm": "adaptive", "z_max": 3, "threshold": 0.2,
-                "delta": 0.007, "min_distance": 0.01, "n1": 2, "n2": 7}
+                "delta": 0.01, "min_distance": 0.01, "n1": 2, "n2": 7}
         body.update(overrides)
         resp = c.post(f"/api/sessions/{sid}/deisotope", json=body)
         assert resp.status_code == 200, resp.text
@@ -499,7 +499,7 @@ def test_polarity_detection_override_and_negative_charge(api_client, small_spect
     api_client.post(f"/api/sessions/{sid}/polarity", json={"polarity": "negative"})
     r = api_client.post(f"/api/sessions/{sid}/deisotope", json={
         "algorithm": "adaptive", "z_max": 3, "min_distance": 0.01,
-        "threshold": 0.2, "delta": 0.007, "n1": 2, "n2": 7,
+        "threshold": 0.2, "delta": 0.01, "n1": 2, "n2": 7,
     })
     assert r.status_code == 200, r.text
     deiso = r.json()
