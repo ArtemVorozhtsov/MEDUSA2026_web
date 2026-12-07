@@ -434,9 +434,13 @@ def test_error_handling(api_client, session, spectrum_file):
     assert r.status_code == 400
 
 
-def test_unprocessable_spectrum_returns_json_error(api_client):
-    """Core peak-finding chokes on degenerate (constant-m/z) spectra; the API
-    must still answer with a JSON error, never a plain 500 (API contract)."""
+def test_degenerate_spectrum_handled_gracefully(api_client):
+    """A constant-m/z spectrum used to crash core peak-finding (rank-deficient
+    envelope polynomial fit). Since the R20 core fix (rank-safe degree
+    fallback in ``adaptive_baseline``) deisotoping completes gracefully:
+    identical m/z peaks cannot form isotopic links, so the answer is 200 with
+    zero ions. The API contract is preserved either way: JSON responses,
+    never a plain 500."""
     import numpy as np
 
     from app.config import get_settings
@@ -452,9 +456,9 @@ def test_unprocessable_spectrum_returns_json_error(api_client):
     sid = r.json()["session_id"]
 
     r = api_client.post(f"/api/sessions/{sid}/deisotope", json={})
-    assert r.status_code == 400
     assert r.headers["content-type"].startswith("application/json")
-    assert "deisotoping failed" in r.json()["detail"]
+    assert r.status_code == 200, r.text
+    assert r.json()["n_ions"] == 0
 
 
 def test_session_limit(api_client, spectrum_file):
