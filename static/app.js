@@ -309,6 +309,29 @@ function stopHeartbeat() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
 }
 
+// Rescue pings: browsers throttle or even suspend setInterval in background
+// tabs (Chrome/Firefox: >=1 s clamp, Chrome intensive throttling after 5 min
+// hidden: at most one wakeup per minute — our 60 s interval survives that;
+// Safari App Nap / device sleep can suspend it entirely). To keep a session
+// from being reaped while the user is merely away from the tab, ping the
+// server immediately when the page becomes visible again or on the first
+// user interaction after a gap (throttled to one ping per 30 s).
+let lastRescuePing = 0;
+function rescuePing() {
+  const now = Date.now();
+  if (!S.session || now - lastRescuePing < 30000) return;
+  lastRescuePing = now;
+  api(`/api/sessions/${S.session}`).catch((err) => {
+    if (err && err.status === 404) {
+      handleSessionGone("The session expired on the server (idle timeout or restart). Load the spectrum again.");
+    }
+  });
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) rescuePing(); });
+window.addEventListener("focus", rescuePing);
+document.addEventListener("click", rescuePing, { capture: true, passive: true });
+document.addEventListener("keydown", rescuePing, { capture: true, passive: true });
+
 function handleSessionGone(msg) {
   stopHeartbeat();
   stopConversionPolling();
