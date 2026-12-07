@@ -77,7 +77,7 @@ plan for a few minutes on a fast line. After that the image is cached.
 | `MAX_UPLOAD_MB` | `1024` | upload size limit (413 above it) |
 | `MAX_ACTIVE_SESSIONS` | `8` | 409 when reached — delete a session first |
 | `MAX_CONCURRENT_CPU_JOBS` | `2` | heavy steps in parallel; others get `409 job slot busy, retry` |
-| `CGB_MODEL` | baked `/app/models/charge1_big_optuna150.pkl` | deisotoper (CatBoost) path |
+| `CGB_MODEL` | baked `/app/models/charge1_optuna150.pkl` | deisotoper (CatBoost) path |
 | `TRANSFORMER_CKPT` | baked `/app/models/transfomer_classifier.ckpt` | Transformer ckpt path |
 
 ## Usage walkthrough
