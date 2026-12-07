@@ -550,3 +550,22 @@ def test_list_sessions(api_client, spectrum_file):
     listed = next(s for s in body["sessions"] if s["session_id"] == sid)
     assert "last_access" in listed
     assert listed["status"] in ("ready", "converting")
+
+
+def test_visibility_tracking(api_client, spectrum_file):
+    """Heartbeat visibility flag drives hidden_s; visible ping resets it;
+    invalid value -> 422 (review: forgotten-tab slot hygiene)."""
+    r = api_client.post("/api/sessions", json={"source": "folder", "path": spectrum_file})
+    assert r.status_code == 200, r.text
+    sid = r.json()["session_id"]
+
+    r = api_client.get(f"/api/sessions/{sid}?visibility=hidden")
+    assert r.status_code == 200
+    assert r.json()["hidden_s"] is not None
+
+    r = api_client.get(f"/api/sessions/{sid}?visibility=visible")
+    assert r.status_code == 200
+    assert r.json()["hidden_s"] is None
+
+    r = api_client.get(f"/api/sessions/{sid}?visibility=bogus")
+    assert r.status_code == 422

@@ -78,6 +78,7 @@ plan for a few minutes on a fast line. After that the image is cached.
 | `MAX_ACTIVE_SESSIONS` | `8` | 409 when reached; idle sessions are reclaimed automatically after `SESSION_TTL_MIN` (an open page keeps its session alive via a 60 s heartbeat) |
 | `SESSION_TTL_MIN` | `30` | idle-session TTL for the background reaper (`converting` sessions are governed by `CONVERT_TIMEOUT_MIN` instead) |
 | `REAPER_INTERVAL_S` | `60` | reaper check interval |
+| `HIDDEN_GRACE_MIN` | `60` | a tab hidden longer than this (heartbeat reports `visibility=hidden`) loses its session — forgotten background tabs free their slot; switching back to the tab resets the counter |
 | `MAX_CONCURRENT_CPU_JOBS` | `2` | heavy steps in parallel; others get `409 job slot busy, retry` |
 | `CGB_MODEL` | baked `/app/models/charge1_optuna150.pkl` | deisotoper (CatBoost) path |
 | `TRANSFORMER_CKPT` | baked `/app/models/transfomer_classifier.ckpt` | Transformer ckpt path |

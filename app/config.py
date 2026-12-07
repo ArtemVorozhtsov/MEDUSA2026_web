@@ -39,6 +39,7 @@ class Settings:
     convert_timeout_min: int
     session_ttl_min: int
     reaper_interval_s: int
+    hidden_grace_min: int
     port: int
     cgb_model: str
     transformer_ckpt: str
@@ -70,6 +71,7 @@ def get_settings() -> Settings:
         convert_timeout_min=_env_int("CONVERT_TIMEOUT_MIN", 60),
         session_ttl_min=_env_int("SESSION_TTL_MIN", 30),
         reaper_interval_s=_env_int("REAPER_INTERVAL_S", 60),
+        hidden_grace_min=_env_int("HIDDEN_GRACE_MIN", 60),
         port=_env_int("PORT", 8000),
         cgb_model=_default_model("CGB_MODEL", "MEDUSA2026/data/models/charge1_optuna150.pkl"),
         transformer_ckpt=_default_model("TRANSFORMER_CKPT", "MEDUSA2026/nn_models/transfomer_classifier.ckpt"),

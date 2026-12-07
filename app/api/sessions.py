@@ -159,8 +159,15 @@ def _write_conversion_job(upload_dir: str, file_id: str) -> None:
 
 
 @router.get("/sessions/{session_id}")
-def get_session(request: Request, session_id: str) -> dict:
+def get_session(request: Request, session_id: str,
+                visibility: Optional[Literal["visible", "hidden"]] = None) -> dict:
+    """Session metadata + logs. ``visibility`` (sent by the UI heartbeat and
+    rescue pings) drives the server-side hidden-grace reaping policy: a session
+    hidden longer than HIDDEN_GRACE_MIN is reclaimed so forgotten background
+    tabs cannot hold slots indefinitely."""
     session = request.app.state.store.get(session_id)
+    if visibility is not None:
+        session.mark_visibility(visibility == "hidden")
     if session.status == "converting":
         _advance_conversion(request, session)
     return {**session.summary(), "logs": session.recent_logs()}

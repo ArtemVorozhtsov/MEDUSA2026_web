@@ -295,7 +295,7 @@ function startHeartbeat() {
     const sid = S.session;
     if (!sid) { stopHeartbeat(); return; }
     try {
-      await api(`/api/sessions/${sid}`);
+      await api(`/api/sessions/${sid}?visibility=${document.hidden ? "hidden" : "visible"}`);
     } catch (err) {
       if (err && err.status === 404) {
         handleSessionGone("The session expired on the server (idle timeout or restart). Load the spectrum again.");
@@ -321,13 +321,18 @@ function rescuePing() {
   const now = Date.now();
   if (!S.session || now - lastRescuePing < 30000) return;
   lastRescuePing = now;
-  api(`/api/sessions/${S.session}`).catch((err) => {
+  api(`/api/sessions/${S.session}?visibility=${document.hidden ? "hidden" : "visible"}`).catch((err) => {
     if (err && err.status === 404) {
       handleSessionGone("The session expired on the server (idle timeout or restart). Load the spectrum again.");
     }
   });
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) rescuePing(); });
+let pendingGoneMsg = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (pendingGoneMsg) { toast(pendingGoneMsg, true, 8000); pendingGoneMsg = null; }
+  rescuePing();
+});
 window.addEventListener("focus", rescuePing);
 document.addEventListener("click", rescuePing, { capture: true, passive: true });
 document.addEventListener("keydown", rescuePing, { capture: true, passive: true });
@@ -345,7 +350,9 @@ function handleSessionGone(msg) {
     const el = $(sel);
     if (el && el.data) Plotly.purge(el);
   });
-  toast(msg, true, 8000);
+  // a hidden tab cannot show the toast before it expires — show it on return
+  if (document.hidden) pendingGoneMsg = msg;
+  else toast(msg, true, 8000);
 }
 
 function resetPostDeisotopeState() {

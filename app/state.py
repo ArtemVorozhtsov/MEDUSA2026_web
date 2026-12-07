@@ -49,7 +49,7 @@ class Session:
         "masses", "ints", "spectrum",
         "n_points", "mz_min", "mz_max", "n_scans", "load_time_s",
         "polarity", "polarity_source",
-        "created_at", "last_access",
+        "created_at", "last_access", "hidden_since",
         "status", "convert_output", "convert_error", "convert_started_at", "convert_file_id",
         "logs", "lock",
         # step 2: deisotoping
@@ -91,6 +91,9 @@ class Session:
 
         self.created_at = time.time()
         self.last_access = self.created_at
+        # start of the current continuously-hidden period (None = visible);
+        # set by the visibility-aware heartbeat, reaped after HIDDEN_GRACE_MIN
+        self.hidden_since: Optional[float] = None
         self.logs: Deque[LogEntry] = deque(maxlen=LOG_BUFFER_SIZE)
         self.lock = threading.Lock()
 
@@ -151,6 +154,17 @@ class Session:
         self.convert_error = message
         self.log("error", f".d conversion: {message}")
 
+    def mark_visibility(self, hidden: bool) -> None:
+        """Track the start of a continuously-hidden period (heartbeat flag).
+
+        A visible ping resets the counter — users alternating between tabs are
+        actively working and are never reaped by the hidden-grace policy."""
+        if hidden:
+            if self.hidden_since is None:
+                self.hidden_since = time.time()
+        else:
+            self.hidden_since = None
+
     def set_polarity(self, value: str) -> None:
         """Manual polarity override; invalidates formula results (mass from m/z)."""
         self.polarity = value
@@ -179,6 +193,8 @@ class Session:
             "convert_error": self.convert_error if self.status == "error" else None,
             "created_at": self.created_at,
         "last_access": self.last_access,
+        "hidden_s": (round(time.time() - self.hidden_since, 1)
+                     if self.hidden_since is not None else None),
             "n_ions": len(self.ion_info) if self.ion_id is not None else None,
             "element": self.elements_element,
             "completed_steps": {
@@ -255,7 +271,8 @@ class SessionStore:
         with self._lock:
             return list(self._sessions.values())
 
-    def reap_idle(self, ttl_s: float, convert_timeout_s: float) -> List[Session]:
+    def reap_idle(self, ttl_s: float, convert_timeout_s: float,
+                  hidden_grace_s: Optional[float] = None) -> List[Session]:
         """Drop sessions idle longer than ``ttl_s``; return them (arrays freed).
 
         A session counts as idle when ``last_access`` (touched on every GET)
@@ -264,6 +281,12 @@ class SessionStore:
         dropped (after being marked errored) once their conversion exceeds
         ``convert_timeout_s`` — this frees the slot even when nobody polls
         anymore (review findings W1/W2).
+
+        ``hidden_grace_s`` (optional): sessions whose visibility-aware heartbeat
+        reported a continuously-hidden tab for longer than the grace period are
+        reaped too — forgotten background tabs must not hold slots indefinitely
+        (goal: slot hygiene on the shared store). A visible ping resets the
+        counter, so users alternating between tabs are never reaped.
         """
         now = time.time()
         doomed: List[str] = []
@@ -276,6 +299,11 @@ class SessionStore:
                         doomed.append(sid)
                     continue
                 if (now - s.last_access) > ttl_s:
+                    doomed.append(sid)
+                    continue
+                if (hidden_grace_s is not None and s.hidden_since is not None
+                        and (now - s.hidden_since) > hidden_grace_s):
+                    s.log("info", "reaped: continuously hidden longer than the grace period")
                     doomed.append(sid)
             reaped: List[Session] = []
             for sid in doomed:

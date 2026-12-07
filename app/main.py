@@ -38,11 +38,12 @@ async def _session_reaper(app: FastAPI) -> None:
     settings = app.state.settings
     ttl_s = max(60.0, float(settings.session_ttl_min) * 60.0)
     ct_s = max(60.0, float(settings.convert_timeout_min) * 60.0)
+    hg_s = max(60.0, float(settings.hidden_grace_min) * 60.0)
     interval = max(10, settings.reaper_interval_s)
     while True:
         await asyncio.sleep(interval)
         try:
-            reaped = app.state.store.reap_idle(ttl_s, ct_s)
+            reaped = app.state.store.reap_idle(ttl_s, ct_s, hg_s)
         except Exception:  # noqa: BLE001 - the reaper must never die
             logger.exception("session reaper failed")
             continue
