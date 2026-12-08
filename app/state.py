@@ -56,6 +56,7 @@ class Session:
         "ion_id", "ion_info", "ion_charge", "last_deisotope_hash",
         # step 3: elements
         "elements_cache", "ion_probs", "ion_probs_for_deiso", "elements_element",
+        "trained_mask",
         # step 4/5: threshold + highlight
         "knee_cache", "threshold_state", "point_probs", "point_probs_element",
         # step 6: formulas
@@ -103,8 +104,9 @@ class Session:
         self.last_deisotope_hash: Optional[str] = None
 
         self.elements_cache: Dict[str, Dict[str, Any]] = {}
-        self.ion_probs: Optional[np.ndarray] = None       # (n_ions, 119), NaN = skipped
+        self.ion_probs: Optional[np.ndarray] = None       # (n_ions, 119), NaN = skipped or masked at inference
         self.ion_probs_for_deiso: Optional[str] = None
+        self.trained_mask: Optional[np.ndarray] = None   # (119,) bool, True = class in training set
         self.elements_element: Optional[str] = None
 
         self.knee_cache: Dict[str, Dict[str, Any]] = {}

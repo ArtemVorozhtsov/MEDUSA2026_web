@@ -4,6 +4,8 @@ Mirrors ``research/formula_analysis_examples/entry.ipynb`` (cells 2-23):
 
 2. deisotoping           -> per-point ion labels + per-ion charges
 3. element classification-> per-ion probabilities over all 119 elements
+                           (classes masked during training are NaN-masked at
+                           inference — see trained_mask)
 4. knee detection        -> threshold for any element
 5. highlight             -> per-point probability array for the threshold layer
 6. formula determination -> ranked candidate formulas for a selected ion
@@ -47,7 +49,36 @@ logger = logging.getLogger("medusa_web.pipeline")
 # The transformer checkpoint was trained with output_dim = 119 (= Element.n_elements).
 # Note: ELEMENT_DICT contains 118 element names; the model has one extra class.
 # Column c of ion_probs corresponds to atomic number c + 1.
+# Classes masked during training (absent from the training set) are masked again
+# at inference: their untrained outputs are noise, not chemistry (trained_mask).
 N_ELEMENTS = 119
+
+
+def trained_mask(transformer) -> Optional[np.ndarray]:
+    """Boolean array (N_ELEMENTS,) — True for classes present in the training set.
+
+    Source of truth: the model's ``mask`` buffer (registered by ``TransformerModel``
+    and persisted in the checkpoint; the training loss zeroes masked classes, so
+    after ``load_from_checkpoint`` the buffer carries the exact training-time mask).
+    Returns None when the model exposes no usable mask — callers then keep the
+    unmasked behaviour. Same convention as MEDUSA-MCP (engine/elements.py).
+    """
+    m = getattr(transformer, "mask", None)
+    if m is None:
+        return None
+    try:
+        if hasattr(m, "detach"):          # torch.Tensor
+            arr = m.detach().cpu().numpy().astype(bool)
+        else:
+            arr = np.asarray(m).astype(bool)
+    except Exception:  # noqa: BLE001
+        logger.warning("unreadable transformer mask buffer — inference masking disabled")
+        return None
+    if arr.shape != (N_ELEMENTS,):
+        logger.warning("transformer mask has shape %s (expected %s) — inference "
+                       "masking disabled", arr.shape, (N_ELEMENTS,))
+        return None
+    return arr
 
 
 def require_loaded(session: Session) -> None:
@@ -285,6 +316,12 @@ def classify_elements(store, session_id: str, params: ElementsParams, transforme
     if session.ion_id is None:
         raise PipelineError("run deisotoping (step 2) first", 400)
     atomic = element_atomic_number(params.element)
+    mask = trained_mask(transformer)
+    if mask is not None and not mask[atomic - 1]:
+        raise PipelineError(
+            f"element {params.element} (Z={atomic}) is masked at inference — it was "
+            "absent from the training set, so the model cannot classify it; choose "
+            "another element", 400)
     key = params_hash(params)
 
     with session.lock:
@@ -300,7 +337,7 @@ def classify_elements(store, session_id: str, params: ElementsParams, transforme
             t0 = time.time()
             session.ion_probs, skipped = _classify_all_ions(session, transformer)
             session.ion_probs_for_deiso = session.last_deisotope_hash
-            session.log("info", f"element classification: {int(np.isfinite(session.ion_probs).sum())} ions "
+            session.log("info", f"element classification: {int(np.isfinite(session.ion_probs).any(axis=1).sum())} ions "
                                 f"in {time.time() - t0:.2f}s"
                                 + (f", {len(skipped)} skipped" if skipped else ""))
         else:
@@ -342,6 +379,17 @@ def _classify_all_ions(session: Session, transformer) -> Tuple[np.ndarray, List[
     if n_ions == 0:
         return ion_probs, skipped
 
+    def _finalize():
+        # Mask training-absent classes (untrained output columns -> noise tail:
+        # actinides/superactinides at p~0.6-0.8 polluting top-k views and the knee
+        # geometry). NaN keeps every downstream consumer (element view, knee,
+        # threshold) automatically clean.
+        trained = trained_mask(transformer)
+        if trained is not None:
+            ion_probs[:, ~trained] = np.nan
+        session.trained_mask = trained
+        return ion_probs, skipped
+
     spectrum = session.spectrum
     seqs: List[Tuple[int, np.ndarray]] = []
     for i, ion in enumerate(session.ion_info):
@@ -377,7 +425,7 @@ def _classify_all_ions(session: Session, transformer) -> Tuple[np.ndarray, List[
             skipped.append(i)
 
     if not seqs:
-        return ion_probs, skipped
+        return _finalize()
 
     max_len = max(seq.shape[0] for _, seq in seqs)
     batch = np.zeros((len(seqs), max_len, 100), dtype=np.float32)
@@ -409,7 +457,7 @@ def _classify_all_ions(session: Session, transformer) -> Tuple[np.ndarray, List[
                 logger.warning("ion %s failed in per-ion transformer pass: %s", i, exc)
                 session.log("warning", f"ion {i} skipped (transformer forward): {exc}")
                 skipped.append(i)
-    return ion_probs, skipped
+    return _finalize()
 
 
 # ---------------------------------------------------------------------- #
@@ -424,6 +472,12 @@ def knee(store, session_id: str, element_symbol: str) -> Dict[str, Any]:
         raise PipelineError(
             "element probabilities are stale for the current deisotoping; re-run step 3", 400)
     atomic = element_atomic_number(element_symbol)
+    mask = session.trained_mask
+    if mask is not None and not mask[atomic - 1]:
+        raise PipelineError(
+            f"element {element_symbol} (Z={atomic}) is masked at inference — it was "
+            "absent from the training set, so no probability distribution exists for "
+            "it; choose another element", 400)
 
     with session.lock:
         cached = session.knee_cache.get(element_symbol)
@@ -462,6 +516,12 @@ def apply_threshold(store, session_id: str, params: ThresholdParams) -> Dict[str
         raise PipelineError(
             "element probabilities are stale for the current deisotoping; re-run step 3", 400)
     atomic = element_atomic_number(params.element)
+    mask = session.trained_mask
+    if mask is not None and not mask[atomic - 1]:
+        raise PipelineError(
+            f"element {params.element} (Z={atomic}) is masked at inference — it was "
+            "absent from the training set, so no probability highlight is available "
+            "for it; choose another element", 400)
 
     if params.source == "manual":
         if params.manual_value is None:
